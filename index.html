@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <title>LOL 5人評分系統 + OCR</title>
+  <!-- Tesseract.js 用於瀏覽器 OCR -->
+  <script src="https://unpkg.com/tesseract.js@v5.0.5/dist/tesseract.min.js"></script>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0b1120;
+      color: #e5e7eb;
+      margin: 0;
+      padding: 20px;
+    }
+    h1 {
+      text-align: center;
+      margin-bottom: 10px;
+    }
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    .card {
+      background: #111827;
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 16px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+    }
+    .flex {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    label {
+      font-size: 12px;
+      color: #9ca3af;
+      display: block;
+      margin-bottom: 4px;
+    }
+    input, select, textarea {
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid #374151;
+      background: #020617;
+      color: #e5e7eb;
+      min-width: 0;
+    }
+    input[type="number"] {
+      width: 80px;
+    }
+    select {
+      width: 90px;
+    }
+    textarea {
+      width: 100%;
+      min-height: 80px;
+      font-size: 12px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+    }
+    th, td {
+      border-bottom: 1px solid #1f2937;
+      padding: 6px 8px;
+      font-size: 13px;
+      text-align: center;
+    }
+    th {
+      background: #111827;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    tr:nth-child(even) td {
+      background: #020617;
+    }
+    tr:nth-child(odd) td {
+      background: #020617;
+    }
+    .btn {
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: none;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .btn-primary {
+      background: #3b82f6;
+      color: #f9fafb;
+    }
+    .btn-secondary {
+      background: #374151;
+      color: #e5e7eb;
+    }
+    .btn-primary:hover { background:#2563eb; }
+    .btn-secondary:hover { background:#4b5563; }
+
+    .badge {
+      padding: 2px 6px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      display: inline-block;
+    }
+    .badge-s { background:#22c55e; color:#022c22; }
+    .badge-a { background:#38bdf8; color:#0b1120; }
+    .badge-b { background:#eab308; color:#422006; }
+    .badge-c { background:#f97316; color:#431407; }
+    .badge-d { background:#ef4444; color:#450a0a; }
+
+    .screenshot-area {
+      margin-top: 10px;
+    }
+    #screenshotPreview img {
+      max-width: 260px;
+      max-height: 160px;
+      object-fit: contain;
+      margin-right: 8px;
+      margin-bottom: 8px;
+      border-radius: 6px;
+      border: 1px solid #4b5563;
+    }
+
+    .small-text {
+      font-size: 12px;
+      color: #9ca3af;
+    }
+
+    @media (max-width: 768px) {
+      table {
+        font-size: 11px;
+      }
+      input[type="number"] {
+        width: 65px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>LOL 5人評分系統（OCR 自動讀 KDA + 傷害）</h1>
+    <p class="small-text" style="text-align:center;">
+      上載一張戰績 Screenshot，系統會用 OCR 嘗試讀出你隊 5 人的 KDA + 對英雄傷害，再幫你按位置計分。
+    </p>
+
+    <!-- 玩家輸入 + OCR -->
+    <div class="card">
+      <h2 style="margin-top:0;font-size:18px;">玩家數據（自己隊 5 人）</h2>
+
+      <div id="playersForm"></div>
+
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-primary" onclick="calculateScores()">計算評分 & 排名</button>
+        <button class="btn btn-secondary" onclick="resetForm()">清空數據</button>
+      </div>
+
+      <div class="screenshot-area">
+        <label for="screenshotInput">上載戰績 Screenshot（建議用固定同一種版面）：</label>
+        <input id="screenshotInput" type="file" accept="image/*" />
+        <div id="screenshotPreview"></div>
+        <p class="small-text">
+          會用 Tesseract.js 喺你瀏覽器本機做 OCR，不會上載去伺服器（只處理第一張圖）。[web:91][web:95]
+        </p>
+        <p class="small-text">OCR 解析出來的原始文字（方便檢查/調試）：</p>
+        <textarea id="ocrText" readonly></textarea>
+      </div>
+    </div>
+
+    <!-- 評分結果 -->
+    <div class="card">
+      <h2 style="margin-top:0;font-size:18px;">評分結果</h2>
+      <table id="resultTable">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>玩家</th>
+            <th>位置</th>
+            <th>K</th>
+            <th>D</th>
+            <th>A</th>
+            <th>傷害</th>
+            <th>KDA</th>
+            <th>KDA分</th>
+            <th>傷害比率</th>
+            <th>傷害分</th>
+            <th>總分</th>
+            <th>等級</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+
+      <p class="small-text">
+        位置權重：TOP 50/50、JNG 60/40、MID 55/45、ADC 40/60、SUP 70/30。
+      </p>
+    </div>
+  </div>
+
+  <script>
+    // ---- 初始化 5 個玩家輸入行 ----
+    const positions = ["TOP", "JNG", "MID", "ADC", "SUP"];
+    const playersForm = document.getElementById('playersForm');
+
+    for (let i = 1; i <= 5; i++) {
+      const row = document.createElement('div');
+      row.className = 'flex';
+      row.style.marginBottom = '8px';
+      row.innerHTML = `
+        <div>
+          <label>玩家 ${i} 名稱</label>
+          <input type="text" id="name${i}" placeholder="玩家${i}" />
+        </div>
+        <div>
+          <label>位置</label>
+          <select id="pos${i}">
+            <option value="">—</option>
+            ${positions.map(p => `<option value="${p}">${p}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label>Kills</label>
+          <input type="number" id="k${i}" min="0" value="0" />
+        </div>
+        <div>
+          <label>Deaths</label>
+          <input type="number" id="d${i}" min="0" value="0" />
+        </div>
+        <div>
+          <label>Assists</label>
+          <input type="number" id="a${i}" min="0" value="0" />
+        </div>
+        <div>
+          <label>傷害輸出</label>
+          <input type="number" id="dmg${i}" min="0" value="0" />
+        </div>
+      `;
+      playersForm.appendChild(row);
+    }
+
+    // ---- 評分相關函數 ----
+    function calcKDA(k, d, a) {
+      const deaths = d === 0 ? 1 : d;
+      return (k + a) / deaths;
+    }
+
+    function kdaScore(kda) {
+      if (kda >= 5) return 100;
+      if (kda >= 3) return 80;
+      if (kda >= 2) return 60;
+      if (kda >= 1) return 40;
+      return 20;
+    }
+
+    function damageScore(ratio) {
+      if (ratio >= 1.5) return 100;
+      if (ratio >= 1.2) return 90;
+      if (ratio >= 1.0) return 80;
+      if (ratio >= 0.8) return 60;
+      return 40;
+    }
+
+    function positionWeights(pos) {
+      switch (pos) {
+        case "TOP": return { kdaWeight: 0.5, dmgWeight: 0.5 };
+        case "JNG": return { kdaWeight: 0.6, dmgWeight: 0.4 };
+        case "MID": return { kdaWeight: 0.55, dmgWeight: 0.45 };
+        case "ADC": return { kdaWeight: 0.4, dmgWeight: 0.6 };
+        case "SUP": return { kdaWeight: 0.7, dmgWeight: 0.3 };
+        default:    return { kdaWeight: 0.5, dmgWeight: 0.5 };
+      }
+    }
+
+    function gradeFromTotal(total) {
+      if (total >= 90) return "S級";
+      if (total >= 75) return "A級";
+      if (total >= 60) return "B級";
+      if (total >= 40) return "C級";
+      return "D級";
+    }
+
+    function calculateScores() {
+      const players = [];
+
+      for (let i = 1; i <= 5; i++) {
+        const name = document.getElementById(`name${i}`).value.trim() || `玩家${i}`;
+        const pos  = document.getElementById(`pos${i}`).value;
+        const k    = Number(document.getElementById(`k${i}`).value || 0);
+        const d    = Number(document.getElementById(`d${i}`).value || 0);
+        const a    = Number(document.getElementById(`a${i}`).value || 0);
+        const dmg  = Number(document.getElementById(`dmg${i}`).value || 0);
+
+        if (!pos && k === 0 && d === 0 && a === 0 && dmg === 0 && !document.getElementById(`name${i}`).value.trim()) {
+          continue;
+        }
+
+        players.push({ index: i, name, pos, k, d, a, dmg });
+      }
+
+      if (players.length === 0) {
+        alert("至少輸入一個玩家數據。");
+        return;
+      }
+
+      const avgDmg = players.reduce((sum, p) => sum + p.dmg, 0) / players.length || 0;
+
+      const results = players.map(p => {
+        const kda = calcKDA(p.k, p.d, p.a);
+        const kdaS = kdaScore(kda);
+        const dmgRatio = avgDmg > 0 ? p.dmg / avgDmg : 0;
+        const dmgS = damageScore(dmgRatio);
+        const { kdaWeight, dmgWeight } = positionWeights(p.pos);
+        const total = Math.round(kdaS * kdaWeight + dmgS * dmgWeight);
+        const grade = gradeFromTotal(total);
+        return { ...p, kda, kdaS, dmgRatio, dmgS, total, grade };
+      });
+
+      results.sort((a, b) => b.total - a.total);
+
+      const tbody = document.querySelector("#resultTable tbody");
+      tbody.innerHTML = "";
+
+      results.forEach((r, idx) => {
+        const tr = document.createElement("tr");
+        const badgeClass =
+          r.grade === "S級" ? "badge-s" :
+          r.grade === "A級" ? "badge-a" :
+          r.grade === "B級" ? "badge-b" :
+          r.grade === "C級" ? "badge-c" : "badge-d";
+
+        tr.innerHTML = `
+          <td>${idx + 1}</td>
+          <td>${r.name}</td>
+          <td>${r.pos || "—"}</td>
+          <td>${r.k}</td>
+          <td>${r.d}</td>
+          <td>${r.a}</td>
+          <td>${r.dmg}</td>
+          <td>${r.kda.toFixed(2)}</td>
+          <td>${r.kdaS}</td>
+          <td>${r.dmgRatio.toFixed(2)}</td>
+          <td>${r.dmgS}</td>
+          <td>${r.total}</td>
+          <td><span class="badge ${badgeClass}">${r.grade}</span></td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function resetForm() {
+      for (let i = 1; i <= 5; i++) {
+        document.getElementById(`name${i}`).value = "";
+        document.getElementById(`pos${i}`).value = "";
+        document.getElementById(`k${i}`).value = 0;
+        document.getElementById(`d${i}`).value = 0;
+        document.getElementById(`a${i}`).value = 0;
+        document.getElementById(`dmg${i}`).value = 0;
+      }
+      document.querySelector("#resultTable tbody").innerHTML = "";
+      document.getElementById("screenshotInput").value = "";
+      document.getElementById("screenshotPreview").innerHTML = "";
+      document.getElementById("ocrText").value = "";
+    }
+
+    // ---- OCR + 自動填表 ----
+    const screenshotInput = document.getElementById('screenshotInput');
+    const screenshotPreview = document.getElementById('screenshotPreview');
+    const ocrTextArea = document.getElementById('ocrText');
+
+    screenshotInput.addEventListener('change', (event) => {
+      const file = event.target.files[0];
+      screenshotPreview.innerHTML = "";
+      ocrTextArea.value = "";
+      if (!file) return;
+      if (!file.type.startsWith("image/")) {
+        alert("請揀圖片檔。");
+        return;
+      }
+
+      // 圖片預覽
+      const readerImg = new FileReader();
+      readerImg.onload = (e) => {
+        const img = document.createElement("img");
+        img.src = e.target.result;
+        screenshotPreview.appendChild(img);
+      };
+      readerImg.readAsDataURL(file);
+
+      // 跑 OCR
+      runOCR(file);
+    });
+
+    async function runOCR(file) {
+      ocrTextArea.value = "OCR 處理中，請稍候...";
+      try {
+        const { data: { text } } = await Tesseract.recognize(file, 'chi_sim+eng');
+        ocrTextArea.value = text;
+        parseTextAndFillForm(text);
+      } catch (err) {
+        console.error(err);
+        ocrTextArea.value = "OCR 失敗：" + err.message;
+      }
+    }
+
+    function parseTextAndFillForm(text) {
+      const kdaMatches = text.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{1,2})\b/g) || [];
+      const dmgAll = text.match(/\b\d{4,6}\b/g) || [];
+
+      const usedKDA = kdaMatches.slice(0, 5);
+      const usedDmg = dmgAll.slice(0, 5);
+
+      if (usedKDA.length < 5 || usedDmg.length < 5) {
+        console.warn("KDA 或 傷害數量少於 5 個，可能要再微調正則。");
+      }
+
+      const autoPosByIndex = ["TOP", "JNG", "MID", "ADC", "SUP"];
+
+      usedKDA.forEach((kdaStr, idx) => {
+        const [k, d, a] = kdaStr.split('/').map(Number);
+        const dmg = Number(usedDmg[idx] || 0);
+        const row = idx + 1;
+
+        document.getElementById(`k${row}`).value   = isNaN(k)   ? 0 : k;
+        document.getElementById(`d${row}`).value   = isNaN(d)   ? 0 : d;
+        document.getElementById(`a${row}`).value   = isNaN(a)   ? 0 : a;
+        document.getElementById(`dmg${row}`).value = isNaN(dmg) ? 0 : dmg;
+
+        const pos = autoPosByIndex[idx] || "";
+        const posSelect = document.getElementById(`pos${row}`);
+        if (posSelect) posSelect.value = pos;
+      });
+
+      alert("已根據 OCR 嘗試填入 5 名玩家的 KDA、傷害及位置，請檢查一下再按「計算評分」。");
+    }
+  </script>
+</body>
+</html>
